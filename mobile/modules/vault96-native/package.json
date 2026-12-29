@@ -1,0 +1,1 @@
+{"description":"Photo Vault 96 native key protection: Android Keystore / iOS Secure Enclave KEK wrapping, biometric-bound key use, original-delete requests and screen privacy.","license":"UNLICENSED","name":"vault96-native","peerDependencies":{"expo":"*","react":"*","react-native":"*"},"private":true,"version":"1.0.0"}

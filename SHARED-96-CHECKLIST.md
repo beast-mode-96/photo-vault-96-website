@@ -19,8 +19,14 @@ one shared audit record with Meeting Notes 96.
   without Sultan approval).
 - [x] 6. Tests: web 238/238 + recovery 7/7 + msr96 8/8 + shared 9/9 +
   Drive mock 5/5; mobile typecheck PASS.
-- [ ] 7. Push web files + CI green.
-- [ ] 8. Live proof needs the shared package/server endpoint from the
-  MSR chat (session issuance + approval endpoint + origin/RP). Until
-  then: client ready, fail closed, not live-proven. Offline PIN unlock
-  unchanged.
+- [x] 7. Push web files (commit dbe4dfa). CI run for this commit not yet verified (actions page crawl stale); local tests pass.
+- [x] 8. MSR approval server deployed 2026-12-24 (Sultan order
+  03:04 Dubai): Worker `msr-4096-approval`, routes
+  `/api/fingerprint/*` + `/api/approval/*` on msr4096.com,
+  `APP96_ORIGINS=https://sultanramzanrana.github.io`. Live check:
+  health 200 ok, `app-approve` without proof refused (400), CORS
+  preflight from Photo Vault origin 200. Tests 26/26.
+  Honest remainder: real fingerprint approval from the github.io
+  origin still needs hosted approval page / related-origin (WebAuthn
+  RP is msr4096.com) + Sultan device-bound phone test; until then
+  server approval fails closed, offline PIN unlock unchanged.

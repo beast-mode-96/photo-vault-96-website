@@ -79,3 +79,26 @@ export function reconcileAction(e: JournalEntry, files: { tmp: boolean; final: b
   return 'delete-tmp-preserve-original';
 }
 export const mediaTooLarge = (bytes?: number | null) => !!bytes && bytes > MAX_MEDIA_BYTES;
+
+// Recovery: 12 words -> Argon2id -> AES-KW wraps the ACTUAL vault KEK.
+// Package holds salt + wrapped key only; phrase is shown once, never stored.
+const RECOVERY_WORDS = ['amber','anchor','apple','arrow','atlas','autumn','bamboo','beacon','birch','breeze','bridge','candle','canyon','cedar','cloud','cobalt','comet','copper','coral','crystal','dawn','delta','desert','diamond','dune','eagle','ember','falcon','fern','flint','forest','garnet','glacier','harbor','hazel','horizon','indigo','island','ivory','jasmine','juniper','lagoon','lantern','laurel','lilac','linden','magnet','maple','marble','meadow','mist','mosaic','nectar','obsidian','ocean','olive','onyx','opal','orchard','pearl','pebble','pine','quartz','rain','raven','river','saffron','sage','sapphire','sequoia','shadow','silver','solar','sparrow','stone','summit','sunset','tide','topaz','tulip','valley','velvet','violet','walnut','willow','winter','zephyr'];
+export type RecoveryPackage = { v: 1; kdf: 'argon2id'; params: typeof ARGON2_PARAMS; salt: string; wrappedKek: string };
+export function generateRecoveryPhrase(): string {
+  const bytes = randomBytes(12);
+  return [...bytes].map(b => RECOVERY_WORDS[b % RECOVERY_WORDS.length]).join(' ');
+}
+const normalizePhrase = (p: string) => p.trim().toLowerCase().replace(/[\s-]+/g, ' ');
+export function createRecoveryPackage(phrase: string, kek: Uint8Array): RecoveryPackage {
+  if (normalizePhrase(phrase).split(' ').length < 8) throw new Error('Recovery phrase must have at least 8 words');
+  const salt = randomBytes(16);
+  const derived = argon2id(enc.encode(normalizePhrase(phrase)), salt, ARGON2_PARAMS);
+  return { v: 1, kdf: 'argon2id', params: ARGON2_PARAMS, salt: bytesToHex(salt), wrappedKek: bytesToHex(aeskw(derived).encrypt(kek)) };
+}
+export function openRecoveryPackage(pkg: RecoveryPackage, phrase: string): Uint8Array | null {
+  try {
+    if (!pkg || pkg.v !== 1) return null;
+    const derived = argon2id(enc.encode(normalizePhrase(phrase)), hexToBytes(pkg.salt), pkg.params || ARGON2_PARAMS);
+    return aeskw(derived).decrypt(hexToBytes(pkg.wrappedKek));
+  } catch { return null; }
+}

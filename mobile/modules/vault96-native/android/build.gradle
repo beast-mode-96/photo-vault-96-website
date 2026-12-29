@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.msr4096.photovault96'
+version = '1.0.0'
+
+android {
+  namespace "com.msr4096.photovault96.vault96native"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // BiometricPrompt with CryptoObject: the cipher only becomes usable after
+  // a successful strong-biometric authentication.
+  implementation "androidx.biometric:biometric:1.1.0"
+}

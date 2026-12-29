@@ -15,7 +15,8 @@ assert.match(app, /requireAuthentication: true/);
 assert.match(app, /expo-secure-store/);
 assert.match(app, /Backup is OFF|cloud/);
 assert.doesNotMatch(app, /vault-card|stat-card/);
-assert.match(src, /PV96v2/);
+assert.match(src, /PV96v\$\{version\}/); // v2+v3 AAD
+assert.match(src, /hybrid-x25519-mlkem768/);
 // Web pack -> noble unpack proves shared .pv96 v2 format.
 const kek = await crypto.subtle.generateKey({ name: 'AES-KW', length: 256 }, true, ['wrapKey', 'unwrapKey']);
 const rawKek = new Uint8Array(await crypto.subtle.exportKey('raw', kek));
@@ -56,7 +57,9 @@ assert.throws(() => aeskw(wrong).decrypt(wrapped));
 console.log('Photo Vault 96 mobile audit tests: 16/16 PASS');
 
 /* Audit round 2 */
-assert.match(sec, /validNewPin.*\\d\{6,12\}/);
+assert.match(sec, /validNewPin.*\\d\{8,12\}/); // PIN v4
+assert.match(sec, /argon2id/);
+assert.match(sec, /pinNeedsUpgrade/);
 assert.doesNotMatch(sec, /hash: bytesToHex/); // no separate offline PIN hash stored
 assert.match(app, /Cloud backup — Coming soon/);
 assert.match(app, /<Switch value=\{false\} disabled \/>/);
@@ -69,5 +72,21 @@ assert.match(app, /writeFileChunked/);
 assert.match(app, /mediaTooLarge/);
 assert.match(sec, /MAX_MEDIA_BYTES = 100/);
 assert.match(app, /freshApproval/);
-assert.match(app, /Choose a 6 to 12 digit PIN/);
+assert.match(app, /Choose an 8 to 12 digit PIN/);
 console.log('Photo Vault 96 mobile audit round2 tests: 13/13 PASS');
+
+// Round 3: mobile recovery, bulk-delete approval, MSR96 client
+{
+  const sec = fs.readFileSync(new URL('../src/security.ts', import.meta.url), 'utf8');
+  assert.match(sec, /createRecoveryPackage/);
+  assert.match(sec, /openRecoveryPackage/);
+  assert.match(app, /Create recovery key/);
+  assert.match(app, /Restore with recovery words/);
+  // Bulk delete must fresh-approve like single delete
+  const bulk = app.slice(app.indexOf('Delete selected') - 400, app.indexOf('Delete selected'));
+  assert.match(bulk, /freshApproval/);
+  const msr = fs.readFileSync(new URL('../src/msr96.ts', import.meta.url), 'utf8');
+  assert.match(msr, /requestFreshApproval/);
+  assert.match(msr, /fail closed/);
+  console.log('mobile round3 tests: 7/7 PASS');
+}

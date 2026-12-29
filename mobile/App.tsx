@@ -10,8 +10,9 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { contentHash, kekFromHex, kekToHex, newKek, packPv96, unpackPv96, MediaMeta } from './src/pv96';
-import { createPinRecord, openPinRecord, pinDelayMs, validNewPin, pinNeedsUpgrade, canDeleteOriginal, reconcileAction, mediaTooLarge, MAX_MEDIA_BYTES, JournalEntry, PinRecord } from './src/security';
+import { createPinRecord, openPinRecord, pinDelayMs, validNewPin, pinNeedsUpgrade, canDeleteOriginal, reconcileAction, mediaTooLarge, MAX_MEDIA_BYTES, JournalEntry, PinRecord, generateRecoveryPhrase, createRecoveryPackage, openRecoveryPackage, RecoveryPackage } from './src/security';
 import { File as FSFile } from 'expo-file-system';
+import { native96Available, setSecureScreen96, getNativeSecurityReport96 } from './src/native96';
 
 type Item = { id: string; file: string; meta: MediaMeta; uri: string };
 type Album = { id: string; name: string };
@@ -122,11 +123,12 @@ export default function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [viewer, setViewer] = useState<Item | null>(null);
   const [viewerUri, setViewerUri] = useState('');
+  const [recoveryPhrase, setRecoveryPhrase] = useState('');
     const [width, setWidth] = useState(Dimensions.get('window').width);
   const kekRef = useRef<Uint8Array | null>(null);
 
   useEffect(() => {
-    clearDecryptedCache(); recoverJournal();
+    clearDecryptedCache(); recoverJournal(); void setSecureScreen96(true);
     SecureStore.getItemAsync('pv96-pin-v2').then(async v => {
       if (v) { setHasVault(true); return; }
       setHasVault(!!(await SecureStore.getItemAsync('pv96-kek-legacy-check').catch(() => null)) || !!(await SecureStore.getItemAsync('pv96-pin').catch(() => null)));
@@ -182,17 +184,17 @@ export default function App() {
     // Best-effort only; failure must never block vault creation.
     let bound = true;
     try {
-      await SecureStore.setItemAsync('pv96-kek', kekToHex(kek), { requireAuthentication: true, authenticationPrompt: 'Unlock Photo Vault 96' });
+      await SecureStore.setItemAsync('pv96-kek', kekToHex(kek), { requireAuthentication: true, authenticationPrompt: 'Unlock Photo Vault 96' }); await SecureStore.setItemAsync('pv96-biometric-bound', '1');
     } catch {
       bound = false;
-      await SecureStore.deleteItemAsync('pv96-kek').catch(() => {});
+      await SecureStore.deleteItemAsync('pv96-kek').catch(() => {}); await SecureStore.deleteItemAsync('pv96-biometric-bound').catch(() => {});
     }
     return bound;
   };
 
   const createVault = async () => {
     if (busy) return;
-    if (!validNewPin(pin)) { setStatus('Choose an 8 to 12 digit PIN or a passphrase of 12 or more characters, then tap Create My Vault.'); return; }
+    if (!validNewPin(pin)) { setStatus('Choose an 8 to 12 digit PIN or a passphrase of 12 or more characters, then tap Open My Vault.'); return; }
     setBusy(true); setStatus('Creating your vault...');
     try {
       await FileSystem.makeDirectoryAsync(VAULT_DIR, { intermediates: true }).catch(() => {});
@@ -251,6 +253,11 @@ export default function App() {
 
   const importMedia = async () => {
     const kek = kekRef.current; if (!kek) { lock(); return; }
+    const hasRecovery = await SecureStore.getItemAsync('pv96-recovery').catch(() => null);
+    if (!hasRecovery && items.length === 0) {
+      const proceed = await new Promise<boolean>(resolve => Alert.alert('Create recovery words first', 'Without recovery words, losing this phone can mean losing your photos. Create them in Security before importing.', [{ text: 'Go to Security', onPress: () => resolve(false) }, { text: 'Import anyway', onPress: () => resolve(true) }]));
+      if (!proceed) { setScreen('security'); return; }
+    }
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, quality: 1 });
     if (picked.canceled) return;
     const perm = await MediaLibrary.requestPermissionsAsync().catch(() => null);
@@ -321,8 +328,12 @@ export default function App() {
   // when a biometric-bound key exists but authentication fails.
   const freshApproval = async (): Promise<boolean> => {
     try {
-      const bound = await SecureStore.getItemAsync('pv96-kek', { requireAuthentication: true, authenticationPrompt: 'Confirm it is you' }).catch(() => null);
-      return !!bound || !!kekRef.current; // PIN-only devices: already-unlocked session
+      const isBound = await SecureStore.getItemAsync('pv96-biometric-bound').catch(() => null);
+      if (isBound) {
+        const bound = await SecureStore.getItemAsync('pv96-kek', { requireAuthentication: true, authenticationPrompt: 'Confirm it is you' }).catch(() => null);
+        return !!bound; // fail closed: cancelled/failed fingerprint never approves
+      }
+      return !!kekRef.current; // PIN-only device: already-unlocked session
     } catch { return false; }
   };
   const exportItem = async (item: Item) => {
@@ -384,10 +395,10 @@ export default function App() {
         <Text style={styles.sub}>Your photos · Our security</Text>
         <Text style={styles.h2}>{hasVault ? 'Unlock your vault' : 'Your private world.'}</Text>
         <Text style={styles.body}>Protected on this phone. Works without internet. Backup is OFF unless you turn it on.</Text>
-        <Text style={styles.pinLabel}>{hasVault ? 'Enter your PIN' : 'Create a PIN (8 to 12 digits) or passphrase'}</Text>
+        <Text style={styles.pinLabel}>{hasVault ? 'Enter your PIN' : 'Set this device PIN (8 to 12 digits) or passphrase'}</Text>
         <TextInput value={pin} onChangeText={setPin} secureTextEntry maxLength={128} placeholder={hasVault ? 'PIN or passphrase' : '8-12 digit PIN or passphrase'} placeholderTextColor="#8aa393" style={styles.input} editable={!busy} />
         <Pressable style={[styles.primary, busy && styles.primaryBusy]} disabled={busy} onPress={hasVault ? unlockWithPin : createVault}>
-          {busy ? <ActivityIndicator color="#04150c" /> : <Text style={styles.primaryText}>{hasVault ? 'Unlock My Vault' : 'Create My Vault'}</Text>}
+          {busy ? <ActivityIndicator color="#04150c" /> : <Text style={styles.primaryText}>'Open My Vault'</Text>}
         </Pressable>
         {busy && <Text style={styles.status}>Please wait...</Text>}
         {hasVault && <Pressable style={styles.secondary} onPress={unlockBiometric}><Text style={styles.secondaryText}>Use fingerprint / face</Text></Pressable>}
@@ -414,7 +425,7 @@ export default function App() {
       {(screen === 'gallery' || screen === 'albums') && <>
         <View style={styles.page}>
           <Text style={styles.h2}>{screen === 'albums' ? 'Albums' : 'My Gallery'}</Text>
-          <TextInput value={query} onChangeText={setQuery} placeholder="Search photos and videos..." placeholderTextColor="#8aa393" style={styles.input} />
+          <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Search photos and videos" placeholder="Search photos and videos..." placeholderTextColor="#8aa393" style={styles.input} />
           <View style={styles.row}>{(['all', 'photo', 'video'] as const).map(f => <Pressable key={f} onPress={() => setFilter(f)} style={[styles.chip, filter === f && styles.chipActive]}><Text style={styles.chipText}>{f === 'all' ? 'All' : f === 'photo' ? 'Photos' : 'Videos'}</Text></Pressable>)}</View>
           <View style={styles.row}>{[{ id: 'all', name: 'All' }, ...albums, { id: 'favourites', name: 'Favourites' }].map(a => <Pressable key={a.id} onPress={() => setAlbum(a.id)} style={[styles.chip, album === a.id && styles.chipActive]}><Text style={styles.chipText}>{a.name}</Text></Pressable>)}</View>
           {screen === 'albums' && <>
@@ -432,15 +443,15 @@ export default function App() {
           {selected.size > 0 && <View style={styles.row}>
             <Pressable onPress={() => setSelected(new Set())}><Text style={styles.green}>Clear selection</Text></Pressable>
             <Pressable onPress={async () => { for (const i of items.filter(i => selected.has(i.id))) await rewriteItem(i, { ...i.meta, favourite: true }); setSelected(new Set()); }}><Text style={styles.green}>Favourite selected</Text></Pressable>
-            <Pressable onPress={async () => { for (const i of items.filter(i => selected.has(i.id))) await FileSystem.deleteAsync(VAULT_DIR + i.file, { idempotent: true }); setSelected(new Set()); const kek = kekRef.current; if (kek) await loadItems(kek); }}><Text style={styles.green}>Delete selected</Text></Pressable>
+            <Pressable onPress={async () => { if (!(await freshApproval())) { setStatus('Confirmation failed. Nothing was deleted.'); return; } for (const i of items.filter(i => selected.has(i.id))) await FileSystem.deleteAsync(VAULT_DIR + i.file, { idempotent: true }); setSelected(new Set()); const kek = kekRef.current; if (kek) await loadItems(kek); }}><Text style={styles.green}>Delete selected</Text></Pressable>
           </View>}
         </View>
         <FlatList key={cols} data={grouped} numColumns={cols} keyExtractor={(row, idx) => row.kind === 'date' ? `date-${row.label}-${idx}` : row.item.id} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 90 }}
-          ListEmptyComponent={<Text style={styles.status}>Your vault is ready. Import your first photo or video.</Text>}
+          ListEmptyComponent={<View><Text style={styles.status}>Your vault is ready. Import your first photo or video.</Text><Pressable accessibilityRole="button" accessibilityLabel="Import photos or videos" style={styles.primary} onPress={importMedia}><Text style={styles.primaryText}>Import photos/videos</Text></Pressable></View>}
           renderItem={({ item: row }) => row.kind === 'date'
             ? <Text style={[styles.h2, { width: width - 24, paddingVertical: 8 }]}>{row.label}</Text>
             : (
-            <Pressable style={{ width: size, height: size, margin: 2, backgroundColor: '#13271c' }} onPress={() => openViewer(row.item)} onLongPress={() => setSelected(prev => { const n = new Set(prev); n.has(row.item.id) ? n.delete(row.item.id) : n.add(row.item.id); return n; })}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Open ${row.item.meta.name}`} style={{ width: size, height: size, margin: 2, backgroundColor: '#13271c' }} onPress={() => openViewer(row.item)} onLongPress={() => setSelected(prev => { const n = new Set(prev); n.has(row.item.id) ? n.delete(row.item.id) : n.add(row.item.id); return n; })}>
               {row.item.uri ? <Image source={{ uri: row.item.uri }} style={styles.media} /> : <Text style={styles.videoBig}>▶</Text>}
               {selected.has(row.item.id) && <Text style={styles.check}>✓</Text>}
               {row.item.meta.favourite && <Text style={styles.fav}>★</Text>}
@@ -448,7 +459,10 @@ export default function App() {
             </Pressable>
           )} />
       </>}
-      {screen === 'security' && <ScrollView contentContainerStyle={styles.page}><Text style={styles.h2}>Security</Text><Text style={styles.body}>Fingerprint / face and PIN protect this vault. It locks when the app goes to the background, and decrypted previews are cleared. Backup is OFF.</Text><Pressable style={styles.primary} onPress={lock}><Text style={styles.primaryText}>Lock vault now</Text></Pressable></ScrollView>}
+      {screen === 'security' && <ScrollView contentContainerStyle={styles.page}><Text style={styles.h2}>Security</Text>
+        <Pressable style={styles.secondary} onPress={async () => { const kek = kekRef.current; if (!kek) { setStatus('Unlock your vault first.'); return; } if (!(await freshApproval())) { setStatus('Confirmation failed.'); return; } const phrase = generateRecoveryPhrase(); await SecureStore.setItemAsync('pv96-recovery', JSON.stringify(createRecoveryPackage(phrase, kek))); setStatus(`Write these recovery words down now. Shown once: ${phrase}`); }}><Text style={styles.secondaryText}>Create recovery key</Text></Pressable>
+        <TextInput value={recoveryPhrase} onChangeText={setRecoveryPhrase} placeholder="Recovery words (to restore on this phone)" placeholderTextColor="#8aa393" style={styles.input} autoCapitalize="none" />
+        <Pressable style={styles.secondary} onPress={async () => { const raw = await SecureStore.getItemAsync('pv96-recovery').catch(() => null); if (!raw) { setStatus('No recovery key on this phone yet.'); return; } const kek = openRecoveryPackage(JSON.parse(raw) as RecoveryPackage, recoveryPhrase); setRecoveryPhrase(''); if (!kek) { setStatus('Those recovery words did not open this vault.'); return; } kekRef.current = kek; await reconcileJournalWithKey(kek); await loadItems(kek); setScreen('home'); setStatus('Vault recovered on this phone.'); }}><Text style={styles.secondaryText}>Restore with recovery words</Text></Pressable><Text style={styles.body}>Fingerprint / face and PIN protect this vault. It locks when the app goes to the background, and decrypted previews are cleared. Backup is OFF.</Text><Pressable style={styles.primary} onPress={lock}><Text style={styles.primaryText}>Lock vault now</Text></Pressable></ScrollView>}
       {screen === 'settings' && <ScrollView contentContainerStyle={styles.page}><Text style={styles.h2}>Settings</Text><View style={styles.row}><Text style={[styles.body, { flex: 1 }]}>Cloud backup — Coming soon</Text><Switch value={false} disabled /></View><Text style={styles.body}>Backup: OFF. Cloud backup is not available in the app yet, so nothing uploads from here. Version 1.1 · Photos stay on this phone.</Text><Text style={styles.status}>{status}</Text></ScrollView>}
       <Nav />
       <Modal visible={!!viewer} animationType="slide" onRequestClose={closeViewer}>
