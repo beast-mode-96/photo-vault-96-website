@@ -55,7 +55,7 @@
   <section class="hero">
     <div class="row g-3">
       <div class="col-12">
-        <h2>Your photos. Your vault.</h2>
+        <h1>Your photos. Your vault.</h1>
         <p>Your photos · Our security. Your private photos and videos, protected in your own vault.</p>
       </div>
       <div class="col-12 col-md-6"><div class="status-box h-100"><strong>Vault protection</strong><span id="securityStatus">Locked until you unlock it</span></div></div>
@@ -86,7 +86,7 @@
       <div class="col-12 col-md-6"><button id="pinBtn" class="btn btn-warning w-100">Set or change PIN</button></div>
       <div class="col-12 col-md-6"><label class="form-label" for="autoLockSelect">Lock automatically</label><select id="autoLockSelect" class="form-select"><option value="1">After 1 minute</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="0">Never</option></select></div>
     </div>
-  <div class="col-12 col-md-6"><div class="status-box h-100"><strong>This device</strong><span id="deviceStatus">Locked until you unlock it</span></div></div><div class="col-12 col-md-6"><div class="status-box h-100"><strong>Vault protection</strong><span id="keyStatus">Protected on this device</span></div></div><div class="col-12 col-md-6"><div class="status-box h-100"><label class="form-check-label" for="msr96Toggle"><input id="msr96Toggle" class="form-check-input" type="checkbox"> Require my 96 approval</label><span>When on, deleting, downloading, sharing or recovery needs a fresh fingerprint approval from your 96 account. Opening your vault on this device still works without internet.</span><span id="shared96State">One 96 login for every app. No separate Photo Vault signup.</span><button id="login96Btn" class="btn btn-outline-light" type="button">Sign in with 96</button></div></div><div class="col-12"><p>Recovery words are shown once when you create them. Keep them somewhere safe.</p></div></div></section>
+  <div class="col-12 col-md-6"><div class="status-box h-100"><strong>This device</strong><span id="deviceStatus">Locked until you unlock it</span></div></div><div class="col-12 col-md-6"><div class="status-box h-100"><strong>Vault protection</strong><span id="keyStatus">Protected on this device</span></div></div><div class="col-12 col-md-6"><div class="status-box h-100"><label class="form-check-label" for="msr96Toggle"><input id="msr96Toggle" class="form-check-input" type="checkbox"> Require my 96 approval</label><span>When on, deleting, downloading, sharing or recovery needs a fresh fingerprint approval from your 96 account. Opening your vault on this device still works without internet.</span><span id="shared96State">One 96 login for every app. No separate Photo Vault signup.</span><button id="login96Btn" class="btn btn-outline-light" type="button">Sign in with 96</button><button id="signOut96Btn" class="btn btn-outline-light" type="button" hidden>Sign out</button></div></div><div class="col-12"><p>Recovery words are shown once when you create them. Keep them somewhere safe.</p></div></div></section>
   <section id="albumsPanel" class="hero" hidden><div class="row g-3"><div class="col-12"><h2>Albums</h2><p>Create your own private collections.</p></div><div class="col-12 col-md-8"><input id="newAlbumName" class="form-control" placeholder="New album name" aria-label="New album name"></div><div class="col-12 col-md-4"><button id="createAlbumBtn" class="btn btn-warning w-100">Create album</button></div><div class="col-12"><div id="albumManage" class="row g-2"></div></div></div></section>
   <section id="albumCards" class="album-cards row g-3" aria-label="Your albums"></section>
   <section id="settingsPanel" class="hero" hidden>
@@ -144,10 +144,10 @@
   </div>
   <button id="viewerClose" class="btn btn-warning">Close</button>
 </dialog>
-<dialog id="pinDialog" aria-label="PIN"><h2 id="pinTitle">Enter your PIN</h2><p id="pinText">Your vault works without internet.</p><input id="pinInput" class="form-control" type="password" data-96-purpose="local-pin" autocomplete="off" maxlength="128" aria-label="PIN or passphrase" placeholder="8 to 12 numbers or passphrase"><p id="pinError" role="alert"></p><button id="pinSubmit" class="btn btn-warning">Continue</button> <button id="pinCancel" class="btn btn-outline-light">Cancel</button></dialog>
+<dialog id="pinDialog" aria-label="PIN"><h2 id="pinTitle">Enter your PIN</h2><p id="pinText">Your vault works without internet.</p><input id="pinInput" class="form-control" type="password" data-96-purpose="local-pin" autocomplete="off" maxlength="128" aria-label="PIN or passphrase" placeholder="8 to 12 numbers or passphrase"><p id="pinError" role="alert"></p><button id="pinSubmit" class="btn btn-warning">Continue</button> <button id="pinCancel" class="btn btn-outline-light">Cancel</button><hr><p>Forgot PIN or PIN was never set on this device?</p><button id="pinReset" class="btn btn-outline-danger w-100">Reset this device vault</button></dialog>
 <dialog id="gate" aria-label="Confirm it is you"><h2>Confirm it is you</h2><p id="gateText">Please confirm to continue.</p><button id="gateApprove" class="btn btn-warning">Confirm</button> <button id="gateCancel" class="btn btn-outline-light">Cancel</button></dialog>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="config.js"></script><script src="drive96.js"></script><script src="drive-sync.js"></script><script src="vault96.js"></script><script src="auth96.js"></script><script src="msr96.js"></script><script src="shared-96-auth.js"></script><script src="app.js"></script>
+<script src="config.js"></script><script src="drive96.js"></script><script src="drive-sync.js"></script><script src="vault96.js"></script><script src="msr96.js"></script><script src="shared-96-auth.js"></script><script src="app.js"></script>
 </body>
 </html>

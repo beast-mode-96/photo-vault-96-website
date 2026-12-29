@@ -4,13 +4,14 @@ let albums=[{id:'family',name:'Family'},{id:'travel',name:'Travel'},{id:'work',n
 let settings=PV96Vault.normalizeSettings(JSON.parse(localStorage.getItem('pv96-settings')||'{}')),autoLockTimer=null,pinResolve=null,pinMode='unlock';
 const saveSettings=()=>localStorage.setItem('pv96-settings',JSON.stringify(settings));
 const status=t=>$('status').textContent=t;
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+const makeOption=(value,label)=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o};
 const fmtBytes=n=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`;
 function renderSummary(){const photos=key?items.filter(i=>i.metadata.type.startsWith('image')).length:0,videos=key?items.filter(i=>i.metadata.type.startsWith('video')).length:0;
  $('photoCount').textContent=photos;$('videoCount').textContent=videos;
  if(!key){$('vaultSummary').textContent='Vault locked.';return}
  const favs=items.filter(i=>i.metadata.favourite).length,bytes=items.reduce((n,i)=>n+i.data.byteLength,0);
- $('homePhotoCount').textContent=photos;$('homeVideoCount').textContent=videos;$('homeStorage').textContent=fmtBytes(bytes);$('settingsStorage').textContent=fmtBytes(bytes)+' used in your vault';$('recentList').innerHTML=[...items].sort((a,b)=>b.metadata.created-a.metadata.created).slice(0,5).map(i=>`<li>${esc(i.metadata.name)} · ${new Date(i.metadata.created).toISOString().slice(0,10)}</li>`).join('')||'<li>Nothing added yet.</li>';
+ $('homePhotoCount').textContent=photos;$('homeVideoCount').textContent=videos;$('homeStorage').textContent=fmtBytes(bytes);$('settingsStorage').textContent=fmtBytes(bytes)+' used in your vault';const recent=[...items].sort((a,b)=>b.metadata.created-a.metadata.created).slice(0,5);$('recentList').replaceChildren(...(recent.length?recent.map(i=>el('li','',`${i.metadata.name} · ${new Date(i.metadata.created).toISOString().slice(0,10)}`)):[el('li','','Nothing added yet.')]));
  $('vaultSummary').textContent=`${items.length} item(s) · ${photos} photo(s) · ${videos} video(s) · ${favs} favourite(s) · ${fmtBytes(bytes)} in vault`;}
 const fmtDuration=sec=>{if(!Number.isFinite(sec)||sec<0)return'';sec=Math.round(sec);return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`};
 function renderSelection(){$('selectedCount').textContent=selected.size}
@@ -49,7 +50,7 @@ async function load(){items=[];
  await render()}
 async function render(){previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUrls=[];lazyObserver?.disconnect();lazyObserver=null;
  selected=new Set([...selected].filter(id=>items.some(i=>i.id===id)));renderSelection();
- const q=$('search').value.toLowerCase(),album=$('albumFilter').value,g=$('gallery');g.innerHTML='';let lastDate='';
+ const q=$('search').value.toLowerCase(),album=$('albumFilter').value,g=$('gallery');g.replaceChildren();let lastDate='';
  for(const item of items.sort((a,b)=>b.metadata.created-a.metadata.created)){const m=item.metadata,isVideo=m.type.startsWith('video');
   if(mediaFilter==='photo'&&isVideo)continue;if(mediaFilter==='video'&&!isVideo)continue;
   if(album==='favourites'&&!m.favourite)continue;if(album!=='all'&&album!=='favourites'&&m.album!==album)continue;
@@ -71,22 +72,21 @@ async function render(){previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUr
   check.onchange=()=>{check.checked?selected.add(item.id):selected.delete(item.id);renderSelection()};
   wrap.append(open,check);cell.append(wrap);g.append(cell)}
  renderAlbums();renderSummary();
- if(!g.children.length)g.innerHTML=`<div class="col-12 gallery-empty"><p>${items.length?'No photos or videos match. Try another search.':'Your vault is ready. Import your first photo or video to keep it private.'}</p>${items.length?'':'<button type="button" class="btn btn-warning gallery-empty-action" data-empty-import>Import photos/videos</button>'}</div>`}
+ if(!g.children.length){const empty=el('div','col-12 gallery-empty');empty.append(el('p','',items.length?'No photos or videos match. Try another search.':'Your vault is ready. Import your first photo or video to keep it private.'));if(!items.length){const b=el('button','btn btn-warning gallery-empty-action','Import photos/videos');b.type='button';b.dataset.emptyImport='';empty.append(b)}g.append(empty)}}
 function albumName(id){return albums.find(a=>a.id===id)?.name||id}
-function syncAlbumOptions(){const opts=albums.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
- $('albumFilter').innerHTML='<option value="all">All albums</option>'+opts+'<option value="favourites">Favourites</option>';
- $('albumSelect').innerHTML=albums.map(a=>`<option value="${esc(a.id)}">Upload to ${esc(a.name)}</option>`).join('');
- $('viewerMove').innerHTML=opts}
+function syncAlbumOptions(){
+ $('albumFilter').replaceChildren(makeOption('all','All albums'),...albums.map(a=>makeOption(a.id,a.name)),makeOption('favourites','Favourites'));
+ $('albumSelect').replaceChildren(...albums.map(a=>makeOption(a.id,`Upload to ${a.name}`)));
+ $('viewerMove').replaceChildren(...albums.map(a=>makeOption(a.id,a.name)))}
 async function saveAlbums(){const packed=await PV96.pack({name:'albums',type:'application/x-pv96-albums',albums,created:Date.now()},new Uint8Array(),key);
  await store('readwrite',s=>s.put({id:'__albums__',driveId:null,driveName:packed.driveName,blob:packed.blob}));syncAlbumOptions();renderAlbums()}
 function renderAlbums(){const counts={favourites:0};albums.forEach(a=>counts[a.id]=0);items.forEach(i=>{if(counts[i.metadata.album]!==undefined)counts[i.metadata.album]++;if(i.metadata.favourite)counts.favourites++});
- $('albumCards').innerHTML=[...albums.map(a=>[a.id,a.name]),['favourites','Favourites']].map(([id,name])=>`<div class="col-12 col-md-6 col-lg-3"><button data-album="${esc(id)}">${esc(name)}<span>${counts[id]||0} item(s)</span></button></div>`).join('');
- document.querySelectorAll('[data-album]').forEach(b=>b.onclick=()=>{$('albumFilter').value=b.dataset.album;render()});
- $('albumManage').innerHTML=albums.map(a=>`<div class="col-12 col-md-6"><div class="status-box"><strong>${esc(a.name)}</strong><span>${counts[a.id]||0} item(s)</span><button class="btn btn-sm btn-outline-light" data-rename-album="${esc(a.id)}">Rename</button> <button class="btn btn-sm btn-outline-light" data-delete-album="${esc(a.id)}">Delete</button></div></div>`).join('');
- document.querySelectorAll('[data-rename-album]').forEach(b=>b.onclick=async()=>{const a=albums.find(x=>x.id===b.dataset.renameAlbum);const name=prompt('Album name',a.name)?.trim();if(!name)return;a.name=name;await saveAlbums();status('Album renamed.')});
- document.querySelectorAll('[data-delete-album]').forEach(b=>b.onclick=async()=>{if(albums.length<=1){status('Keep at least one album.');return}const id=b.dataset.deleteAlbum;const fallback=albums.find(a=>a.id!==id).id;
+ $('albumCards').replaceChildren(...[...albums.map(a=>[a.id,a.name]),['favourites','Favourites']].map(([id,name])=>{const wrap=el('div','col-12 col-md-6 col-lg-3');const b=el('button','',name);b.dataset.album=id;b.append(el('span','',`${counts[id]||0} item(s)`));b.onclick=()=>{$('albumFilter').value=id;render()};wrap.append(b);return wrap}));
+ $('albumManage').replaceChildren(...albums.map(a=>{const wrap=el('div','col-12 col-md-6');const box=el('div','status-box');const rename=el('button','btn btn-sm btn-outline-light','Rename');rename.dataset.renameAlbum=a.id;const del=el('button','btn btn-sm btn-outline-light','Delete');del.dataset.deleteAlbum=a.id;box.append(el('strong','',a.name),el('span','',`${counts[a.id]||0} item(s)`),rename,document.createTextNode(' '),del);wrap.append(box);
+  rename.onclick=async()=>{const name=prompt('Album name',a.name)?.trim();if(!name)return;a.name=name;await saveAlbums();status('Album renamed.')};
+  del.onclick=async()=>{if(albums.length<=1){status('Keep at least one album.');return}const id=a.id;const fallback=albums.find(x=>x.id!==id).id;
   for(const item of items.filter(i=>i.metadata.album===id)){item.metadata.album=fallback;await saveItem(item)}
-  albums=albums.filter(a=>a.id!==id);await saveAlbums();status('Album deleted. Its photos were moved, not deleted.');await load()})}
+  albums=albums.filter(x=>x.id!==id);await saveAlbums();status('Album deleted. Its photos were moved, not deleted.');await load()};return wrap}))}
 async function gate(name,target){const action=name.toLowerCase().replace(/\s+/g,'-');
  const decision=await Shared96.requestApproval({action:action==='recovery-phrase-creation'?'recovery':action,target,
   requireServer:!!settings.msr96Approval,apiBase:window.PV96_CONFIG?.msr96ApiBase,storage:localStorage,
@@ -94,9 +94,9 @@ async function gate(name,target){const action=name.toLowerCase().replace(/\s+/g,
  if(!decision.ok)status(decision.label);return decision.ok}
 function renderShared96(){const session=Shared96.readSharedSession(localStorage);
  $('shared96State').textContent=session?'Signed in with shared 96. Fresh approval is asked only for delete, download, share and recovery.':'One 96 login for every app. No separate Photo Vault signup.';
- $('login96Btn').hidden=!!session}
+ $('login96Btn').hidden=!!session;$('signOut96Btn').hidden=!session}
 async function action(a,item,url){try{if(!key){status('Unlock your vault first.');return}
- if(a==='open'){viewerItem=item;viewerUrl=url;$('viewerBody').innerHTML=item.metadata.type.startsWith('video')?`<video controls autoplay src="${url}"></video>`:`<img alt="${esc(item.metadata.name)}" src="${url}">`;$('viewerName').textContent=item.metadata.name;$('viewerMove').value=item.metadata.album;document.querySelector('[data-viewer-action="fav"]').textContent=item.metadata.favourite?'★':'☆';$('viewer').showModal();return}
+ if(a==='open'){viewerItem=item;viewerUrl=url;const viewerMedia=item.metadata.type.startsWith('video')?Object.assign(document.createElement('video'),{controls:true,autoplay:true,src:url}):Object.assign(document.createElement('img'),{alt:item.metadata.name,src:url});$('viewerBody').replaceChildren(viewerMedia);$('viewerName').textContent=item.metadata.name;$('viewerMove').value=item.metadata.album;document.querySelector('[data-viewer-action="fav"]').textContent=item.metadata.favourite?'★':'☆';$('viewer').showModal();return}
  if(a==='fav'){item.metadata.favourite=!item.metadata.favourite;await saveItem(item);closeViewer();return load()}
  if(a==='move'){item.metadata.album=$('viewerMove').value;await saveItem(item);status(`Moved to ${albumName(item.metadata.album)}.` );closeViewer();return load()}
  const confirmed=await gate(a[0].toUpperCase()+a.slice(1),item.driveName);if(!PV96Vault.canExport(!!key,confirmed)){status('Cancelled. Nothing was shared or removed.');return}await logAudit(a,item.driveName);
@@ -106,7 +106,12 @@ async function action(a,item,url){try{if(!key){status('Unlock your vault first.'
  if(a==='share'){if(navigator.share)await navigator.share({title:item.metadata.name,text:'Shared from Photo Vault 96'});else status('Sharing is not available in this browser.')}
  }catch(e){status(`Action failed: ${e.message}`)}}
 async function openVault(){if(!key)await makeKey();$('unlockBtn').textContent='Vault unlocked ✓';$('lockBtn').hidden=false;$('protectionStatus').textContent='96 Protected · Unlocked';$('securityStatus').textContent='Unlocked on this device';$('deviceStatus').textContent='Unlocked on this device';$('keyStatus').textContent='Protected on this device';$('welcomePanel').hidden=true;$('marketing').hidden=true;checkRecoveryWarning();$('homePanel').hidden=false;queue=PV96Vault.createQueue(await store('readonly',s=>s.getAll(),'queue'));audit=PV96Vault.createAuditLog(await store('readonly',s=>s.getAll(),'audit'));renderQueue();status(navigator.onLine?'Welcome back. Your vault is open.':'You are offline. Your vault is open on this device.');await load();armAutoLock()}
-function askPin(mode){pinMode=mode;$('pinTitle').textContent=mode==='setup'?'Set this device PIN':mode==='change'?'Set a new PIN':'Enter your PIN';$('pinText').textContent=mode==='unlock'?'Your vault works without internet.':'Choose 8 to 12 numbers, or a passphrase of 12 or more characters. You will use this to open your vault on this device, even without internet. This is not a separate account.';$('pinInput').value='';$('pinError').textContent='';$('pinDialog').showModal();$('pinInput').focus();return new Promise(r=>pinResolve=r)}
+function askPin(mode){pinMode=mode;$('pinTitle').textContent=mode==='setup'?'Set this device PIN':mode==='change'?'Set a new PIN':'Enter your PIN';$('pinText').textContent=mode==='unlock'?'Your vault works without internet.':'Choose 8 to 12 numbers, or a passphrase of 12 or more characters. You will use this to open your vault on this device, even without internet. This is not a separate account.';$('pinInput').value='';$('pinError').textContent='';$('pinReset').hidden=mode!=='unlock';$('pinDialog').showModal();$('pinInput').focus();return new Promise(r=>pinResolve=r)}
+$('pinReset').onclick=async()=>{if(!confirm('Reset this device vault? This erases the local vault and test data on this device only. Photos in your phone gallery are not touched. This cannot be undone.'))return;
+ try{for(const n of ['blobs','keys','queue','audit'])await store('readwrite',st=>st.clear(),n);
+ ['pv96-settings','pv96-pin-failures','pv96-pin-locked-until'].forEach(k=>localStorage.removeItem(k));
+ key=null;items=[];pinMode='setup';$('pinTitle').textContent='Set this device PIN';$('pinText').textContent='Vault reset done. Choose 8 to 12 numbers, or a passphrase of 12 or more characters.';$('pinInput').value='';$('pinError').textContent='';$('pinReset').hidden=true;$('pinInput').focus();
+ }catch(e){$('pinError').textContent='Reset failed. Please try again.'}};
 $('pinCancel').onclick=()=>{$('pinDialog').close();pinResolve?.(false)};
 $('pinSubmit').onclick=async()=>{const pin=$('pinInput').value.trim();
  try{
@@ -122,7 +127,7 @@ $('unlockBtn').onclick=async()=>{try{const record=await store('readonly',s=>s.ge
   await openVault()}catch(e){status(`Could not open the vault: ${e.message}`)}};
 $('pinBtn').onclick=async()=>{if(!key){status('Unlock your vault first.');return}if(await askPin('change'))status('Your PIN has been changed.')};
 function lockVault(){clearTimeout(autoLockTimer);previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUrls=[];items=[];key=null;drive=null;selected.clear();mediaFilter='all';document.querySelectorAll('[data-media-filter]').forEach(b=>{b.classList.toggle('active',b.dataset.mediaFilter==='all');b.setAttribute('aria-pressed',String(b.dataset.mediaFilter==='all'))});renderSelection();
- $('gallery').innerHTML='';$('albumCards').innerHTML='';$('search').value='';closeViewer();
+ $('gallery').replaceChildren();$('albumCards').replaceChildren();$('search').value='';closeViewer();
  $('lockBtn').hidden=true;$('unlockBtn').textContent='Unlock vault';$('protectionStatus').textContent='96 Protected · Locked';$('securityStatus').textContent='Locked until you unlock it';$('deviceStatus').textContent='Locked until you unlock it';$('homePanel').hidden=true;$('welcomePanel').hidden=false;$('marketing').hidden=false;$('driveBtn').textContent='Connect storage';renderCloud();renderSummary();status('Vault locked.')}
 $('lockBtn').onclick=lockVault;
 function armAutoLock(){clearTimeout(autoLockTimer);if(!key||!settings.autoLockMinutes)return;autoLockTimer=setTimeout(()=>{if(key){lockVault();status('Vault locked automatically.')}},settings.autoLockMinutes*60000)}
@@ -134,9 +139,15 @@ $('cloudBackupToggle').onchange=e=>{settings.cloudBackup=e.target.checked;saveSe
 $('autoLockSelect').value=String(settings.autoLockMinutes);$('msr96Toggle').checked=!!settings.msr96Approval;renderShared96();
 $('msr96Toggle').onchange=async e=>{if(!e.target.checked&&settings.msr96Approval){if(!await gate('Turn off 96 approval')){e.target.checked=true;status('96 approval stays on.');return}}settings.msr96Approval=e.target.checked;if(settings.msr96Approval&&!Shared96.readSharedSession(localStorage)){settings.msr96Approval=false;e.target.checked=false;status('Sign in once with 96 first. There is no separate Photo Vault login.');return}saveSettings();status(settings.msr96Approval?'96 approval is on for protected actions.':'96 approval is off.')};
 $('login96Btn').onclick=()=>{const url=Shared96.sharedLoginUrl(window.PV96_CONFIG?.msr96ApiBase,location.href);if(url)location.href=url};
+// Sign out always works locally, even offline: clear the shared
+// session, lock the vault, drop the storage connection, then tell
+// Auth96 on a best-effort basis where it is loaded.
+$('signOut96Btn').onclick=async()=>{const session=Shared96.readSharedSession(localStorage);Shared96.clearSharedSession(localStorage);drive=null;if(key)lockVault();renderShared96();renderCloud();
+ if(session&&window.Auth96){try{await window.Auth96.createClient({app:'photo-vault-96',apiBase:window.PV96_CONFIG?.msr96ApiBase,username:session.userId,storage:localStorage}).signOut()}catch{}}
+ status('You are signed out.')}
 $('autoLockSelect').onchange=e=>{settings.autoLockMinutes=Number(e.target.value);saveSettings();armAutoLock();status(settings.autoLockMinutes?`Vault will lock after ${settings.autoLockMinutes} minute(s).`:'Automatic lock is off.')};
 renderCloud();
-function closeViewer(){$('viewerBody').innerHTML='';viewerItem=null;viewerUrl=null;if($('viewer').open)$('viewer').close()}
+function closeViewer(){$('viewerBody').replaceChildren();viewerItem=null;viewerUrl=null;if($('viewer').open)$('viewer').close()}
 $('viewerClose').onclick=closeViewer;
 document.querySelectorAll('[data-viewer-action]').forEach(b=>b.onclick=()=>{if(viewerItem)action(b.dataset.viewerAction,viewerItem,viewerUrl)});
 window.addEventListener('online',()=>{renderNetwork();flushQueue()});window.addEventListener('offline',renderNetwork);renderNetwork();
@@ -145,7 +156,7 @@ $('driveBtn').onclick=()=>{if(!settings.cloudBackup){status('Backup is off. Turn
  if(!window.google?.accounts?.oauth2){status('Storage connection could not start. Please try again.');return}
  const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:PV96Drive.scope,callback:async r=>{if(r.error){status('Storage connection failed. Please try again.');return}drive=PV96Drive.createDriveSync({accessToken:r.access_token,expiresAt:Date.now()+(r.expires_in||3600)*1000,onTokenExpired:()=>{status('Storage connection expired. Please connect storage again; your items are safe.');$('driveStatus').textContent='Storage · Please connect again'}});$('driveBtn').textContent='Storage connected ✓';$('driveStatus').textContent='Backup is on · Connected';status('Storage connected. Backup is on.');if(key){await flushQueue();await load()}}});
  client.requestAccessToken()};
-$('fileInput').onchange=async e=>{if(!key){status('Unlock your vault first.');e.target.value='';return}try{if(!await checkRecoveryWarning()&&!items.length){if(!await gate('Import without recovery words')){status('Import stopped. Create recovery words in Settings first.');e.target.value='';return}}let done=0,skipped=0;$('importStates').innerHTML='';$('importProgress').value=0;
+$('fileInput').onchange=async e=>{if(!key){status('Unlock your vault first.');e.target.value='';return}try{if(!await checkRecoveryWarning()&&!items.length){if(!await gate('Import without recovery words')){status('Import stopped. Create recovery words in Settings first.');e.target.value='';return}}let done=0,skipped=0;$('importStates').replaceChildren();$('importProgress').value=0;
  const totalBytes=[...e.target.files].reduce((n,f)=>n+f.size,0);
  if(navigator.storage?.estimate){const est=await navigator.storage.estimate();if(!PV96Vault.hasStorageSpace(est.usage||0,est.quota||0,totalBytes))throw new Error('Not enough space on this device. Nothing was added and your originals are untouched.')}
  for(const file of e.target.files){const state=document.createElement('li');state.textContent=`${file.name}: Reading`; $('importStates').append(state);if(!/^(image|video)\//.test(file.type)||!file.size)throw new Error(`${file.name}: only non-empty photo/video files are accepted.`);if(file.size>512*1024*1024)throw new Error(`${file.name}: file is too large. Maximum size is 512 MB.`);status(`Adding ${++done} of ${e.target.files.length} to your vault…`);state.textContent=`${file.name}: Protecting`;const data=await file.arrayBuffer();const contentHash=await PV96.contentHash(data);let duration;if(file.type.startsWith('video'))duration=await videoDuration(file);
