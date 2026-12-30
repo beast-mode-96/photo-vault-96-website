@@ -39,3 +39,41 @@ test("sealed validation refuses extra fields before transmission",async()=>{
  await assert.rejects(c.msr.validateServerEnvelope({...env,plaintext:"forbidden"}));
  assert.equal(calls,0);assert.equal((await c.msr.validateServerEnvelope(env)).stored,false);assert.equal(calls,1);
 });
+
+test("authorizeAction requests fresh approval, then consumes via the fixed same-origin relay",async()=>{
+ let calls=0, bound;
+ const c=createClient({username,fetchImpl:async(url,o)=>{
+  calls++;const b=JSON.parse(o.body);
+  assert.equal(o.redirect,"error");assert.equal(o.credentials,"omit");
+  if(calls===1){assert.equal(url,"https://msr4096.com/api/approval/app-approve");bound=b;return ok(response(b));}
+  assert.equal(url,"/api96/photo-vault/authorize");assert.equal(o.mode,"same-origin");
+  assert.deepEqual(b,{username,action,target,token:"synthetic-token"});
+  assert.equal("Authorization" in o.headers,false);
+  return ok({consumed:true,app:PRODUCT.id,action,digest:bound.digest,approver:username,expires_at:Math.floor(Date.now()/1000)+60});
+ }});
+ const receipt=await c.msr.authorizeAction(input);
+ assert.equal(calls,2);assert.equal(receipt.consumed,true);
+ assert.equal("approval_token" in receipt,false);assert.equal("token" in receipt,false);
+ assert.equal(Object.isFrozen(receipt),true);
+});
+test("authorizeAction never calls the relay if fresh proof or approval is refused",async()=>{
+ let calls=0;
+ const c=createClient({username,fetchImpl:async()=>{calls++;return ok({approved:false});}});
+ await assert.rejects(c.msr.authorizeAction({...input,gateToken:""}));
+ assert.equal(calls,0);await assert.rejects(c.msr.authorizeAction(input));assert.equal(calls,1);
+});
+test("authorizeAction rejects replay/refusal, binding and expiry mismatches, and relay outages without retry",async()=>{
+ for(const override of [{consumed:false},{digest:"0".repeat(64)},{app:"other"},{action:"share"},{approver:"other"},{expires_at:0},{expires_at:Math.floor(Date.now()/1000)+121}]){
+  let calls=0,bound;
+  const c=createClient({username,fetchImpl:async(_,o)=>{
+   calls++;if(calls===1){bound=JSON.parse(o.body);return ok(response(bound));}
+   return ok({consumed:true,app:PRODUCT.id,action,digest:bound.digest,approver:username,expires_at:Math.floor(Date.now()/1000)+60,...override});
+  }});
+  await assert.rejects(c.msr.authorizeAction(input));assert.equal(calls,2);
+ }
+ for(const reject of [()=>({ok:false}),()=>{throw Error("offline");}]){
+  let calls=0;
+  const c=createClient({username,fetchImpl:async(_,o)=>++calls===1?ok(response(JSON.parse(o.body))):reject()});
+  await assert.rejects(c.msr.authorizeAction(input));assert.equal(calls,2);
+ }
+});
