@@ -12,3 +12,4 @@ jobs:
           node-version: 22
       - run: node api/test_client.mjs
       - run: node --test api/*.test.mjs
+      - run: node --test mobile/test/approval-contract.test.mjs

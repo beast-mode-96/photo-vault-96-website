@@ -13,6 +13,7 @@ import { contentHash, kekFromHex, kekToHex, newKek, packPv96, unpackPv96, MediaM
 import { createPinRecord, openPinRecord, pinDelayMs, validNewPin, pinNeedsUpgrade, canDeleteOriginal, reconcileAction, mediaTooLarge, MAX_MEDIA_BYTES, JournalEntry, PinRecord, generateRecoveryPhrase, createRecoveryPackage, openRecoveryPackage, RecoveryPackage } from './src/security';
 import { File as FSFile } from 'expo-file-system';
 import { native96Available, setSecureScreen96, getNativeSecurityReport96 } from './src/native96';
+import { createLocalApprovalGate } from './src/approval-contract';
 
 type Item = { id: string; file: string; meta: MediaMeta; uri: string };
 type Album = { id: string; name: string };
@@ -126,6 +127,15 @@ export default function App() {
   const [recoveryPhrase, setRecoveryPhrase] = useState('');
     const [width, setWidth] = useState(Dimensions.get('window').width);
   const kekRef = useRef<Uint8Array | null>(null);
+  const [approvalPinVisible, setApprovalPinVisible] = useState(false);
+  const [approvalPin, setApprovalPin] = useState('');
+  const approvalPinResolver = useRef<((pin: string | null) => void) | null>(null);
+  const finishApprovalPin = useCallback((value: string | null) => {
+    const resolve = approvalPinResolver.current;
+    approvalPinResolver.current = null;
+    setApprovalPin(''); setApprovalPinVisible(false);
+    resolve?.(value);
+  }, []);
 
   useEffect(() => {
     clearDecryptedCache(); recoverJournal(); void setSecureScreen96(true);
@@ -137,10 +147,11 @@ export default function App() {
   useEffect(() => { const sub = Dimensions.addEventListener('change', ({ window }) => setWidth(window.width)); return () => sub.remove(); }, []);
 
   const lock = useCallback(() => {
+    finishApprovalPin(null);
     kekRef.current = null; setItems([]); setViewer(null); setViewerUri(''); setSelected(new Set()); setPin('');
     clearDecryptedCache();
     setScreen(hasVault ? 'unlock' : 'welcome'); setStatus('Vault locked.');
-  }, [hasVault]);
+  }, [hasVault, finishApprovalPin]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => { if (s !== 'active') { clearDecryptedCache(); if (kekRef.current) lock(); } });
     return () => sub.remove();
@@ -320,22 +331,62 @@ export default function App() {
       setViewerUri(uri);
     } else setViewerUri(item.uri);
   };
-  const closeViewer = () => { setViewer(null); setViewerUri(''); clearDecryptedCache(); };
+  const closeViewer = () => { finishApprovalPin(null); setViewer(null); setViewerUri(''); clearDecryptedCache(); };
 
-  // Fresh-approval hook for sensitive actions. Today this is fresh device
-  // authentication bound to the secure-store key; real MSR 4096 server
-  // authorization replaces this hook (see CRITICAL-ROADMAP.md). Fail-closed
-  // when a biometric-bound key exists but authentication fails.
-  const freshApproval = async (): Promise<boolean> => {
-    try {
-      const isBound = await SecureStore.getItemAsync('pv96-biometric-bound').catch(() => null);
-      if (isBound) {
-        const bound = await SecureStore.getItemAsync('pv96-kek', { requireAuthentication: true, authenticationPrompt: 'Confirm it is you' }).catch(() => null);
-        return !!bound; // fail closed: cancelled/failed fingerprint never approves
+  // Local sensitive actions require fresh confirmation even on PIN-only
+  // devices. This is local authorization, never an MSR 4096 approval.
+  const freshApproval = useMemo(() => createLocalApprovalGate<Uint8Array>({
+    getActiveKey: () => kekRef.current,
+    getBinding: () => SecureStore.getItemAsync('pv96-biometric-bound'),
+    readBiometricKey: async () => {
+      const bound = await SecureStore.getItemAsync('pv96-kek', { requireAuthentication: true, authenticationPrompt: 'Confirm it is you' });
+      return bound ? kekFromHex(bound) : null;
+    },
+    requestPin: () => new Promise<string | null>(resolve => {
+      if (approvalPinResolver.current) { resolve(null); return; }
+      approvalPinResolver.current = resolve;
+      setApprovalPin(''); setApprovalPinVisible(true);
+    }),
+    verifyPin: async value => {
+      // Share the unlock attempt counter. A storage error or corrupt
+      // counter never opens an alternate approval path.
+      const lockRaw = await SecureStore.getItemAsync('pv96-lockout');
+      const state = lockRaw ? JSON.parse(lockRaw) : { failures: 0, until: 0 };
+      if (!Number.isSafeInteger(state.failures) || state.failures < 0 ||
+          !Number.isSafeInteger(state.until) || state.until < 0 || Date.now() < state.until) return null;
+      const raw = await SecureStore.getItemAsync('pv96-pin-v2');
+      if (!raw) return null;
+      const confirmed = openPinRecord(JSON.parse(raw) as PinRecord, value);
+      if (!confirmed) {
+        state.failures += 1;
+        const delay = pinDelayMs(state.failures);
+        state.until = delay ? Date.now() + delay : 0;
+        await SecureStore.setItemAsync('pv96-lockout', JSON.stringify(state));
+        return null;
       }
-      return !!kekRef.current; // PIN-only device: already-unlocked session
-    } catch { return false; }
-  };
+      await SecureStore.deleteItemAsync('pv96-lockout');
+      return confirmed;
+    },
+    sameKey: (a, b) => {
+      if (a.length !== b.length) return false;
+      let mismatch = 0;
+      for (let i = 0; i < a.length; i++) mismatch |= a[i] ^ b[i];
+      return mismatch === 0;
+    },
+  }), []);
+  const approvalPinPanel = approvalPinVisible ? (
+    <View style={styles.approvalOverlay} accessibilityViewIsModal>
+      <View style={styles.approvalPanel}>
+        <Text style={styles.h2}>Confirm it is you</Text>
+        <Text style={styles.body}>Re-enter your vault PIN or passphrase to authorize this action on this device.</Text>
+        <TextInput value={approvalPin} onChangeText={setApprovalPin} secureTextEntry maxLength={128}
+          autoFocus accessibilityLabel="Confirm vault PIN or passphrase" placeholder="PIN or passphrase"
+          placeholderTextColor="#8aa393" style={styles.input} onSubmitEditing={() => finishApprovalPin(approvalPin || null)} />
+        <Pressable style={styles.primary} disabled={!approvalPin} onPress={() => finishApprovalPin(approvalPin)}><Text style={styles.primaryText}>Confirm</Text></Pressable>
+        <Pressable style={styles.secondary} onPress={() => finishApprovalPin(null)}><Text style={styles.secondaryText}>Cancel</Text></Pressable>
+      </View>
+    </View>
+  ) : null;
   const exportItem = async (item: Item) => {
     if (!kekRef.current) { setStatus('Unlock your vault first.'); return; }
     if (!(await freshApproval())) { setStatus('Confirmation failed. Nothing was shared.'); return; }
@@ -462,9 +513,10 @@ export default function App() {
       {screen === 'security' && <ScrollView contentContainerStyle={styles.page}><Text style={styles.h2}>Security</Text>
         <Pressable style={styles.secondary} onPress={async () => { const kek = kekRef.current; if (!kek) { setStatus('Unlock your vault first.'); return; } if (!(await freshApproval())) { setStatus('Confirmation failed.'); return; } const phrase = generateRecoveryPhrase(); await SecureStore.setItemAsync('pv96-recovery', JSON.stringify(createRecoveryPackage(phrase, kek))); setStatus(`Write these recovery words down now. Shown once: ${phrase}`); }}><Text style={styles.secondaryText}>Create recovery key</Text></Pressable>
         <TextInput value={recoveryPhrase} onChangeText={setRecoveryPhrase} placeholder="Recovery words (to restore on this phone)" placeholderTextColor="#8aa393" style={styles.input} autoCapitalize="none" />
-        <Pressable style={styles.secondary} onPress={async () => { const raw = await SecureStore.getItemAsync('pv96-recovery').catch(() => null); if (!raw) { setStatus('No recovery key on this phone yet.'); return; } const kek = openRecoveryPackage(JSON.parse(raw) as RecoveryPackage, recoveryPhrase); setRecoveryPhrase(''); if (!kek) { setStatus('Those recovery words did not open this vault.'); return; } kekRef.current = kek; await reconcileJournalWithKey(kek); await loadItems(kek); setScreen('home'); setStatus('Vault recovered on this phone.'); }}><Text style={styles.secondaryText}>Restore with recovery words</Text></Pressable><Text style={styles.body}>Fingerprint / face and PIN protect this vault. It locks when the app goes to the background, and decrypted previews are cleared. Backup is OFF.</Text><Pressable style={styles.primary} onPress={lock}><Text style={styles.primaryText}>Lock vault now</Text></Pressable></ScrollView>}
+        <Pressable style={styles.secondary} onPress={async () => { const raw = await SecureStore.getItemAsync('pv96-recovery').catch(() => null); if (!raw) { setStatus('No recovery key on this phone yet.'); return; } const kek = openRecoveryPackage(JSON.parse(raw) as RecoveryPackage, recoveryPhrase); setRecoveryPhrase(''); if (!kek) { setStatus('Those recovery words did not open this vault.'); return; } kekRef.current = kek; await reconcileJournalWithKey(kek); await loadItems(kek); setScreen('home'); setStatus('Vault recovered on this phone.'); }}><Text style={styles.secondaryText}>Restore with recovery words</Text></Pressable><Text style={styles.body}>Local fingerprint / face and PIN protect this vault. Sensitive actions require fresh local confirmation. MSR 4096 online authorization is not connected on mobile yet. The vault locks in the background and backup is OFF.</Text><Pressable style={styles.primary} onPress={lock}><Text style={styles.primaryText}>Lock vault now</Text></Pressable></ScrollView>}
       {screen === 'settings' && <ScrollView contentContainerStyle={styles.page}><Text style={styles.h2}>Settings</Text><View style={styles.row}><Text style={[styles.body, { flex: 1 }]}>Cloud backup — Coming soon</Text><Switch value={false} disabled /></View><Text style={styles.body}>Backup: OFF. Cloud backup is not available in the app yet, so nothing uploads from here. Version 1.1 · Photos stay on this phone.</Text><Text style={styles.status}>{status}</Text></ScrollView>}
       <Nav />
+      {!viewer && approvalPinPanel}
       <Modal visible={!!viewer} animationType="slide" onRequestClose={closeViewer}>
         <View style={styles.root}>{viewer && <>
           {viewer.meta.type.startsWith('video') && viewerUri ? <VideoPlayer uri={viewerUri} /> : <Image source={{ uri: viewerUri }} style={styles.viewer} resizeMode="contain" />}
@@ -476,7 +528,7 @@ export default function App() {
           </View>
           <View style={styles.row}>{albums.map(a => <Pressable key={a.id} style={styles.chip} onPress={async () => { await rewriteItem(viewer, { ...viewer.meta, album: a.id }); closeViewer(); setStatus(`Moved to ${a.name}.`); }}><Text style={styles.chipText}>Move: {a.name}</Text></Pressable>)}</View>
           <Pressable style={styles.primary} onPress={closeViewer}><Text style={styles.primaryText}>Close</Text></Pressable>
-        </>}</View>
+        </>}{approvalPinPanel}</View>
       </Modal>
     </View>
   );
@@ -484,6 +536,8 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#050807' },
+  approvalOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 100, elevation: 20, backgroundColor: '#050807ee', justifyContent: 'center', padding: 24 },
+  approvalPanel: { backgroundColor: '#13271c', padding: 20, gap: 12, borderRadius: 12 },
   center: { flexGrow: 1, justifyContent: 'center', padding: 24, gap: 12 },
   page: { padding: 16, gap: 12 },
   logo: { width: 150, height: 150, alignSelf: 'center' },
