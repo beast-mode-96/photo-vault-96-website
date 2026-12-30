@@ -201,7 +201,9 @@ assert.match(cssEnd,/\.gallery-item\{/);
 assert.match(cssEnd,/aspect-ratio:1\/1/);
 /* Customer language only */
 for(const page of [html,privacy,terms]){
- assert.doesNotMatch(page,/prototype|\.pv96|blob|OAuth|client ID|MSR 4096|production-readiness|repository/i);
+ // CSP meta is browser instruction, not customer-visible text.
+ const visible=page.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/gi,'');
+ assert.doesNotMatch(visible,/prototype|\.pv96|blob|OAuth|client ID|MSR 4096|production-readiness|repository/i);
 }
 assert.match(html,/Connect storage/);
 assert.match(html,/Restore backup/);
@@ -285,7 +287,7 @@ assert.match(spec,/FLAG_SECURE/);
 // Production spec web-feasible gaps
 for(const id of ['welcomePanel','createVaultBtn','homePanel','homePhotoCount','recentList','albumsPanel','newAlbumName','createAlbumBtn','importProgress','importStates','deviceStatus','keyStatus','settingsStorage','diagnosticsBtn'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/Open My Vault/);assert.doesNotMatch(html,/Create My Vault|msr96Username/);assert.match(html,/No separate Photo Vault signup/);assert.match(html,/shared-96-auth\.js/);assert.match(html,/Your private world/);assert.match(html,/App version 1\.1/);assert.match(html,/Backup: OFF/);
-assert.match(js,/gallery-date/);assert.match(js,/saveAlbums/);assert.match(js,/__albums__/);assert.match(js,/data-rename-album/);assert.match(js,/data-delete-album/);
+assert.match(js,/gallery-date/);assert.match(js,/saveAlbums/);assert.match(js,/__albums__/);assert.match(js,/dataset\.renameAlbum/);assert.match(js,/dataset\.deleteAlbum/);assert.doesNotMatch(js,/\.innerHTML\s*\+?=/);
 assert.match(js,/importProgress/);assert.match(js,/Checked and saved/);assert.match(js,/hasStorageSpace/);assert.match(js,/Not enough space/);
 assert.equal(V.canExport(true,true),true);assert.equal(V.canExport(false,true),false);assert.equal(V.canExport(true,false),false);
 assert.equal(V.hasStorageSpace(900,1000,100),false);assert.equal(V.hasStorageSpace(100,1000,100),true);
