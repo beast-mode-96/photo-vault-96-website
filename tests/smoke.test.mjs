@@ -368,14 +368,25 @@ console.log('Photo Vault 96 tests: 238/238 PASS');
  assert.equal(SH.readSharedSession(storage).userId,'sultan');
  d=await SH.requestApproval({action:'share',target:'a.pv96',requireServer:true,storage,
    clientFactory:()=>({freshApproval:async()=>true})});
+ assert.equal(d.ok,false); // Legacy verification-only response is never authorization.
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('photo-vault-96|share|a.pv96|sultan'))).toString('hex');
+ const receipt={consumed:true,app:'photo-vault-96',action:'share',digest,approver:'sultan',expires_at:Math.floor(Date.now()/1000)+60};
+ d=await SH.requestApproval({action:'share',target:'a.pv96',requireServer:true,storage,
+   clientFactory:()=>({authorizeAction:async input=>{assert.deepEqual(input,{action:'share',target:'a.pv96'});return receipt;}})});
  assert.equal(d.ok,true);
+ d=await SH.requestApproval({action:'share',target:'a.pv96',requireServer:true,storage,
+   clientFactory:()=>({authorizeAction:async()=>({...receipt,digest:'0'.repeat(64)})})});
+ assert.equal(d.ok,false);
+ d=await SH.requestApproval({action:'share',target:'a.pv96',requireServer:true,storage,
+   clientFactory:()=>({authorizeAction:async()=>({...receipt,consumed:false})})});
+ assert.equal(d.ok,false);
  d=await SH.requestApproval({action:'download',target:'a.pv96',requireServer:false,storage,confirmLocal:async()=>false});
  assert.equal(d.ok,false);
  const audit=JSON.parse(mem.get(SH.SHARED_AUDIT_KEY));
- assert.equal(audit.length,3);assert.ok(audit.every(e=>e.app==='photo-vault-96'&&e.at&&'approved' in e));
+ assert.equal(audit.length,6);assert.ok(audit.every(e=>e.app==='photo-vault-96'&&e.at&&'approved' in e));
  assert.equal(SH.sharedLoginUrl('https://msr4096.com','https://x/'),'https://msr4096.com/login?return=https%3A%2F%2Fx%2F');
  assert.match(js,/Shared96\.requestApproval/);assert.doesNotMatch(js,/msr96Username/);
- console.log('shared 96 tests: 9/9 PASS');
+ console.log('shared 96 tests: PASS (legacy response, exact redemption, mismatch and replay denial)');
 
  // Drive mock round trip: upload -> list -> download -> delete -> gone
  const Drive=R('../public/drive-sync.js');

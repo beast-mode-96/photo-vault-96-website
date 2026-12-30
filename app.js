@@ -87,13 +87,14 @@ function renderAlbums(){const counts={favourites:0};albums.forEach(a=>counts[a.i
   del.onclick=async()=>{if(albums.length<=1){status('Keep at least one album.');return}const id=a.id;const fallback=albums.find(x=>x.id!==id).id;
   for(const item of items.filter(i=>i.metadata.album===id)){item.metadata.album=fallback;await saveItem(item)}
   albums=albums.filter(x=>x.id!==id);await saveAlbums();status('Album deleted. Its photos were moved, not deleted.');await load()};return wrap}))}
-async function gate(name,target){const action=name.toLowerCase().replace(/\s+/g,'-');
- const decision=await Shared96.requestApproval({action:action==='recovery-phrase-creation'?'recovery':action,target,
+async function gate(name,target){const label=name.toLowerCase().replace(/\s+/g,'-');
+ const action=({'recovery-phrase-creation':'recovery','turn-off-96-approval':'approval-off','import-without-recovery-words':'import'})[label]||label;
+ const decision=await Shared96.requestApproval({action,target,
   requireServer:!!settings.msr96Approval,apiBase:window.PV96_CONFIG?.msr96ApiBase,storage:localStorage,
   confirmLocal:()=>new Promise(resolve=>{pendingGate=resolve;$('gateText').textContent=`Please confirm to ${name.toLowerCase()}.`;$('gate').showModal()})});
  if(!decision.ok)status(decision.label);return decision.ok}
 function renderShared96(){const session=Shared96.readSharedSession(localStorage);
- $('shared96State').textContent=session?'Signed in with shared 96. Fresh approval is asked only for delete, download, share and recovery.':'One 96 login for every app. No separate Photo Vault signup.';
+ $('shared96State').textContent=session?'96 account remembered. Protected actions require fresh device verification when approval is on.':'One 96 login for every app. No separate Photo Vault signup.';
  $('login96Btn').hidden=!!session;$('signOut96Btn').hidden=!session}
 async function action(a,item,url){try{if(!key){status('Unlock your vault first.');return}
  if(a==='open'){viewerItem=item;viewerUrl=url;const viewerMedia=item.metadata.type.startsWith('video')?Object.assign(document.createElement('video'),{controls:true,autoplay:true,src:url}):Object.assign(document.createElement('img'),{alt:item.metadata.name,src:url});$('viewerBody').replaceChildren(viewerMedia);$('viewerName').textContent=item.metadata.name;$('viewerMove').value=item.metadata.album;document.querySelector('[data-viewer-action="fav"]').textContent=item.metadata.favourite?'★':'☆';$('viewer').showModal();return}
