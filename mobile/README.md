@@ -22,3 +22,6 @@ Setup for tests (fresh checkout): `npm ci` then `npm test` and
 `npm run typecheck`. Dependencies are pinned in package-lock.json
 (includes @noble/ciphers and @noble/hashes); without `npm ci` the mobile
 tests cannot run.
+
+## Approval status
+Sensitive local actions require fresh biometric key retrieval or re-entry of the vault PIN/passphrase. A remembered or unlocked session cannot approve; cancelled confirmation, mismatched keys and storage errors deny. This remains local-only authorization. The native MSR contract requires fresh enrolled-device proof, exact action binding and central single-use redemption through a reviewed redirect-refusing transport. The real native proof provider, first-party route, mobile enrollment and hardware testing must be implemented before enabling online approval. No production readiness claim.

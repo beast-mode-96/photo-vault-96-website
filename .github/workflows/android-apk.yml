@@ -40,6 +40,10 @@ jobs:
         working-directory: mobile
         run: npm test
 
+      - name: Type-check mobile source
+        working-directory: mobile
+        run: npm run typecheck
+
       - name: Generate Android project
         working-directory: mobile
         env:
