@@ -1,7 +1,14 @@
 const $=id=>document.getElementById(id);
 let key=null,items=[],pendingGate=null,drive=null,previewUrls=[],viewerItem=null,viewerUrl=null,mediaFilter='all',selected=new Set(),lazyObserver=null,queue=PV96Vault.createQueue(),audit=PV96Vault.createAuditLog();
 let albums=[{id:'family',name:'Family'},{id:'travel',name:'Travel'},{id:'work',name:'Work'}];
-let settings=PV96Vault.normalizeSettings(JSON.parse(localStorage.getItem('pv96-settings')||'{}')),autoLockTimer=null,pinResolve=null,pinMode='unlock';
+let settings=PV96Vault.normalizeSettings(function(){
+    try {
+        const data = JSON.parse(localStorage.getItem('pv96-settings') || '{}');
+        return (data && typeof data === 'object' && !Array.isArray(data)) ? data : {};
+    } catch {
+        return {};
+    }
+}()),autoLockTimer=null,pinResolve=null,pinMode='unlock';
 const saveSettings=()=>localStorage.setItem('pv96-settings',JSON.stringify(settings));
 const status=t=>$('status').textContent=t;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
